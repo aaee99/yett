@@ -1,21 +1,21 @@
 # Yett
 
-Нативный SSH-клиент для Windows на Rust и GPUI. Приоритеты — низкая задержка ввода, минимум памяти и почти нулевая нагрузка в простое.
+A native SSH client for Windows built with Rust and GPUI. Prioritize low input latency, minimal memory usage, and near-zero CPU usage when idle.
 
 ## MVP
 
-- Локальное хранилище SQLCipher с мастер-паролем. Хосты и учётные данные связаны по ID. Вход по паролю или SSH-ключу.
-- SSH через `ssh2` / `libssh2`. Интерактивный PTY, вкладки, изменение размера, прокрутка, выделение и копирование текста.
-- SFTP, туннели, облачная синхронизация и импорт KDBX остаются за рамками MVP.
+- Store data locally in SQLCipher with a master password. Link hosts and credentials by ID. Support password and SSH key authentication.
+- Use `ssh2` / `libssh2` for SSH. Support an interactive PTY, tabs, resizing, scrolling, text selection, and copying.
+- SFTP, tunnels, cloud sync, and KDBX import are outside the MVP.
 
-## Правила реализации
+## Implementation rules
 
-- Без больших библиотек
-- Без Tokio и russh. Один поток обслуживает SSH-сессии через `polling`. Не блокировать GPUI сетью, диском или разблокировкой базы.
-- Передавать байты прямо в `alacritty_terminal`. Переиспользовать буферы, ограничивать очереди и историю. Кэшировать строки, скрытые вкладки не отрисовывать.
-- Проверять ключ сервера до аутентификации. При первом подключении запросить подтверждение отпечатка, при смене ключа остановить вход.
-- При недоступности SQLCipher прервать открытие базы. Не писать секреты в логи. При блокировке закрыть базу и сессии, очистить буферы секретов.
+- Avoid large libraries.
+- Do not use Tokio or russh. Handle SSH sessions on one thread with `polling`. Keep network I/O, disk I/O, and database unlocking off the GPUI thread.
+- Pass bytes directly to `alacritty_terminal`. Reuse buffers and bound queues and scrollback. Cache rows and skip rendering hidden tabs.
+- Verify the host key before authentication. Ask the user to confirm the fingerprint on the first connection. Block sign-in if the host key changes.
+- Abort database opening if SQLCipher is unavailable. Never log secrets. When locking the app, close the database and all sessions and clear secret buffers.
 
-## Проверка
+## Verification
 
-Проверять на локальном SSH-сервере ввод, resize, работу vim и отказ при подмене ключа. Проверять повторное открытие базы и отказ при неверном пароле. Производительность измерять в release на 1, 10 и 50 сессиях. Фиксировать память, CPU в простое и p99 задержки ввода под нагрузкой.
+Use a local SSH server to test input, resizing, Vim, and rejection of a changed host key. Verify that the database reopens and rejects an incorrect password. Benchmark release builds with 1, 10, and 50 sessions. Record memory usage, idle CPU usage, and p99 input latency under load.

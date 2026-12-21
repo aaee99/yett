@@ -255,12 +255,12 @@ mod tests {
     #[test]
     fn split_utf8_and_cursor_reply() {
         let mut term = Terminal::new();
-        let data = "Привет".as_bytes();
+        let data = "naïve!".as_bytes();
         term.feed(&data[..3]);
         term.feed(&data[3..]);
         assert_eq!(term.feed(b"\x1b[6n"), vec!["\x1b[1;7R"]);
         term.refresh();
-        assert_eq!(line(&term, 0), "Привет");
+        assert_eq!(line(&term, 0), "naïve!");
     }
     #[test]
     fn cached_rows_and_alternate_screen() {

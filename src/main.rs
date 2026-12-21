@@ -45,21 +45,21 @@ impl Yett {
     }
     fn connect(&mut self, cx: &mut Context<Self>) {
         let Ok(ip) = self.fields[0].trim().parse() else {
-            self.error = "Введите IP-адрес".into();
+            self.error = "Enter a valid IP address.".into();
             return;
         };
         let Ok(port) = self.fields[1].parse::<u16>() else {
-            self.error = "Некорректный порт".into();
+            self.error = "Enter a valid port.".into();
             return;
         };
         let addr = SocketAddr::new(ip, port);
         let user = self.fields[2].trim().to_owned();
         if port == 0 || user.is_empty() {
-            self.error = "Проверьте порт и имя пользователя".into();
+            self.error = "Check the port and username.".into();
             return;
         }
         if self.use_key && self.path.is_none() {
-            self.error = "Выберите приватный ключ".into();
+            self.error = "Select a private key.".into();
             return;
         }
         let login = Login {
@@ -74,7 +74,7 @@ impl Yett {
             known: self.known.get(&addr).cloned(),
         };
         let Ok((client, rx)) = Client::start(login) else {
-            self.error = "Ошибка запуска SSH".into();
+            self.error = "Could not start SSH.".into();
             return;
         };
         self.addr = Some(addr);
@@ -127,7 +127,7 @@ impl Yett {
             && !client.send(cmd)
         {
             self.form();
-            self.error = "Ошибка очереди SSH. Соединение закрыто".into();
+            self.error = "SSH queue error. Connection closed.".into();
         }
     }
     fn key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -274,7 +274,7 @@ impl Yett {
             .border_color(rgb(0x2d353f))
             .bg(rgb(0x191f27));
         let title = |s: &'static str| div().text_xl().font_weight(FontWeight::SEMIBOLD).child(s);
-        let cancel = self.button("Отмена", false, cx, |app, _| {
+        let cancel = self.button("Cancel", false, cx, |app, _| {
             if app.page == Page::Form {
                 app.fields[3].zeroize();
                 app.page = Page::Home
@@ -303,9 +303,9 @@ impl Yett {
                         )
                         .child("Yett"),
                 )
-                .child(self.button("+   Создать подключение", true, cx, |app, _| app.form())),
+                .child(self.button("+   New connection", true, cx, |app, _| app.form())),
             Page::Form => panel
-                .child(title("Новое подключение"))
+                .child(title("New connection"))
                 .child(
                     div()
                         .flex()
@@ -314,23 +314,23 @@ impl Yett {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(self.field(0, "IP-адрес", cx)),
+                                .child(self.field(0, "IP address", cx)),
                         )
-                        .child(div().w(px(92.)).child(self.field(1, "Порт", cx))),
+                        .child(div().w(px(92.)).child(self.field(1, "Port", cx))),
                 )
-                .child(self.field(2, "Пользователь", cx))
+                .child(self.field(2, "Username", cx))
                 .child(
                     div()
                         .flex()
                         .gap_2()
-                        .child(self.button("Пароль", !self.use_key, cx, |a, _| {
+                        .child(self.button("Password", !self.use_key, cx, |a, _| {
                             if a.use_key {
                                 a.fields[3].zeroize()
                             }
                             a.use_key = false;
                             a.field = 3
                         }))
-                        .child(self.button("SSH-ключ", self.use_key, cx, |a, _| {
+                        .child(self.button("SSH key", self.use_key, cx, |a, _| {
                             if !a.use_key {
                                 a.fields[3].zeroize()
                             }
@@ -344,10 +344,10 @@ impl Yett {
                             .flex()
                             .gap_2()
                             .items_center()
-                            .child(self.button("Выбрать файл", false, cx, |_, cx| {
+                            .child(self.button("Choose file", false, cx, |_, cx| {
                                 cx.spawn(async move |this, cx| {
                                     if let Some(file) = rfd::AsyncFileDialog::new()
-                                        .set_title("Приватный SSH-ключ")
+                                        .set_title("Select a private SSH key")
                                         .pick_file()
                                         .await
                                     {
@@ -365,7 +365,7 @@ impl Yett {
                                         .as_ref()
                                         .and_then(|p| p.file_name())
                                         .map(|n| n.to_string_lossy().into_owned())
-                                        .unwrap_or("Приватный ключ".into()),
+                                        .unwrap_or("Private key".into()),
                                 ),
                             ),
                     )
@@ -373,9 +373,9 @@ impl Yett {
                 .child(self.field(
                     3,
                     if self.use_key {
-                        "Пароль ключа (если есть)"
+                        "Key passphrase (optional)"
                     } else {
-                        "Пароль"
+                        "Password"
                     },
                     cx,
                 ))
@@ -388,16 +388,16 @@ impl Yett {
                         .justify_end()
                         .gap_2()
                         .child(cancel)
-                        .child(self.button("Подключить", true, cx, Self::connect)),
+                        .child(self.button("Connect", true, cx, Self::connect)),
                 ),
             Page::Connecting => panel
-                .child(title("Подключение…"))
+                .child(title("Connecting…"))
                 .child(self.addr.unwrap().to_string())
                 .child(cancel),
             Page::Trust => panel
-                .child(title("Проверка ключа сервера"))
+                .child(title("Verify host key"))
                 .child(format!(
-                    "Сверьте отпечаток SHA256 для {} с администратором сервера.",
+                    "Confirm the SHA-256 fingerprint for {} with your server administrator.",
                     self.addr.unwrap()
                 ))
                 .child(
@@ -412,7 +412,7 @@ impl Yett {
                         .justify_end()
                         .gap_2()
                         .child(cancel)
-                        .child(self.button("Доверять и войти", true, cx, |a, _| {
+                        .child(self.button("Trust and connect", true, cx, |a, _| {
                             a.known.insert(a.addr.unwrap(), a.fingerprint.clone());
                             a.page = Page::Connecting;
                             a.send(Command::Accept);
@@ -467,7 +467,7 @@ impl Render for Yett {
                     self.fields[2].as_str(),
                     self.addr.unwrap()
                 )))
-                .child(self.button("Отключиться", false, cx, |app, _| app.form())),
+                .child(self.button("Disconnect", false, cx, |app, _| app.form())),
         )
         .child(
             div()

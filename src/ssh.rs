@@ -51,7 +51,7 @@ impl Client {
             .spawn(move || {
                 let msg = run(login, rx, &out, poll, socket)
                     .err()
-                    .unwrap_or("Сеанс завершён");
+                    .unwrap_or("Session ended");
                 let _ = out.send_blocking(Update::Closed(msg));
             })?;
         Ok((client, updates))
@@ -72,7 +72,7 @@ impl Drop for Client {
 
 fn check_host(known: Option<&str>, fp: &str) -> Result<bool, &'static str> {
     match known {
-        Some(old) if old != fp => Err("Ключ сервера изменился. Вход заблокирован"),
+        Some(old) if old != fp => Err("The server's host key has changed. Sign-in blocked."),
         Some(_) => Ok(true),
         None => Ok(false),
     }
@@ -85,10 +85,10 @@ fn run(
     poll: Arc<Poller>,
     socket: Arc<Mutex<Option<TcpStream>>>,
 ) -> Result<(), &'static str> {
-    let send = |u| out.send_blocking(u).map_err(|_| "Отменено");
-    let net = "Ошибка сети SSH";
+    let send = |u| out.send_blocking(u).map_err(|_| "Canceled");
+    let net = "SSH network error";
     let tcp = TcpStream::connect_timeout(&login.addr, Duration::from_secs(10))
-        .map_err(|_| "Не удалось подключиться. Проверьте адрес и порт")?;
+        .map_err(|_| "Could not connect. Check the IP address and port.")?;
     tcp.set_nodelay(true).map_err(|_| net)?;
     *socket.lock().unwrap() = Some(tcp.try_clone().map_err(|_| net)?);
     if rx.is_closed() {
@@ -98,10 +98,10 @@ fn run(
     s.set_tcp_stream(tcp.try_clone().map_err(|_| net)?);
     s.set_timeout(15000);
     s.handshake()
-        .map_err(|_| "Не удалось установить SSH-соединение")?;
+        .map_err(|_| "Could not establish an SSH connection.")?;
     let fp = STANDARD_NO_PAD.encode(
         s.host_key_hash(HashType::Sha256)
-            .ok_or("Нет отпечатка сервера")?,
+            .ok_or("Host key fingerprint unavailable.")?,
     );
     if !check_host(login.known.as_deref(), &fp)? {
         send(Update::Verify(fp))?;
@@ -113,9 +113,9 @@ fn run(
         let mut key = Secret::default();
         std::fs::File::open(path)
             .and_then(|file| file.take(1024 * 1024 + 1).read_to_string(&mut key))
-            .map_err(|_| "Не удалось прочитать приватный ключ")?;
+            .map_err(|_| "Could not read the private key.")?;
         if key.len() > 1024 * 1024 {
-            return Err("Файл ключа слишком большой");
+            return Err("The key file is too large.");
         }
         s.userauth_pubkey_memory(
             &login.user,
@@ -123,16 +123,17 @@ fn run(
             &key,
             (!login.secret.is_empty()).then_some(login.secret.as_str()),
         )
-        .map_err(|_| "Проверьте имя пользователя, приватный ключ и пароль ключа")?;
+        .map_err(|_| "Check your username, private key, and passphrase.")?;
     } else {
         s.userauth_password(&login.user, &login.secret)
-            .map_err(|_| "Сервер отклонил вход по паролю")?;
+            .map_err(|_| "The server rejected password authentication.")?;
     }
     drop(login);
     let mut ch = s.channel_session().map_err(|_| net)?;
     ch.request_pty("xterm-256color", None, Some((80, 24, 0, 0)))
-        .map_err(|_| "Сервер отказал в PTY")?;
-    ch.shell().map_err(|_| "Не удалось открыть оболочку")?;
+        .map_err(|_| "The server denied the terminal request.")?;
+    ch.shell()
+        .map_err(|_| "Could not start the remote shell.")?;
     s.set_blocking(false);
     tcp.set_nonblocking(true).map_err(|_| net)?;
     send(Update::Ready)?;
@@ -169,7 +170,7 @@ fn run(
                             writable = needs_write(&s);
                             break;
                         }
-                        Err(_) => return Err("Ошибка изменения размера PTY"),
+                        Err(_) => return Err("Could not resize the remote terminal."),
                     },
                     Command::Accept => {}
                 }
