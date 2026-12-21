@@ -1,7 +1,7 @@
 # Run from PowerShell with Rust MSVC, Visual Studio C++ tools and native Perl.
 $ErrorActionPreference = 'Stop'
 $previous = @{}
-foreach ($name in 'PATH','LIB','INCLUDE','VCINSTALLDIR','VSCMD_ARG_TGT_ARCH') {
+foreach ($name in 'PATH','LIB','INCLUDE','VCINSTALLDIR','VSCMD_ARG_TGT_ARCH','GPUI_FXC_PATH') {
     $previous[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 Push-Location $PSScriptRoot
@@ -20,6 +20,9 @@ try {
         $env:INCLUDE = "$vc\include;$inc\ucrt;$inc\um;$inc\shared;$inc\winrt"
         $env:VCINSTALLDIR = "$vc\"
         $env:VSCMD_ARG_TGT_ARCH = 'x64'
+        if (-not $env:GPUI_FXC_PATH -and (Test-Path "$sdk\bin\$version\x64\fxc.exe")) {
+            $env:GPUI_FXC_PATH = "$sdk\bin\$version\x64\fxc.exe"
+        }
     }
     if (-not (Get-Command perl.exe -ErrorAction SilentlyContinue)) {
         $perl = Get-Item 'C:\texlive\*\tlpkg\tlperl\bin\perl.exe' -ErrorAction SilentlyContinue | Select-Object -Last 1
