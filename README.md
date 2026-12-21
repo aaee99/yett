@@ -1,2 +1,5 @@
-# yett
-fast ssh tool with secure storage
+# Yett
+
+Минимальный SSH-клиент для Windows на Rust и GPUI
+
+Первый прототип кушает 30МБ оперативной памяти при подключении

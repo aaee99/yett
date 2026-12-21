@@ -1,0 +1,18 @@
+[package]
+name = "yett"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui = { version = "0.2.2", default-features = false }
+alacritty_terminal = "0.26"
+ssh2 = { version = "0.9", features = ["vendored-openssl", "openssl-on-win32"] }
+polling = "3"
+zeroize = "1"
+base64 = "0.22"
+async-channel = "2"
+futures-lite = "2"
+rfd = { version = "0.15", default-features = false }
+
+[profile.dev]
+debug = 0
