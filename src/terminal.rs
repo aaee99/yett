@@ -2,6 +2,8 @@ use alacritty_terminal::{
     Term,
     event::{Event, EventListener},
     grid::{Dimensions, Scroll},
+    index::{Column, Line, Point as CellPoint, Side},
+    selection::{Selection, SelectionRange, SelectionType},
     term::{Config, TermDamage, TermMode, cell::Flags},
     vte::ansi::{Color, CursorShape, NamedColor, Processor},
 };
@@ -43,6 +45,9 @@ pub struct Terminal {
     parser: Processor,
     pub size: Grid,
     replies: Replies,
+    fraction: f32,
+    selection: Option<SelectionRange>,
+    pub warning: Option<&'static str>,
 }
 impl Terminal {
     pub fn new() -> Self {
@@ -61,6 +66,9 @@ impl Terminal {
             parser: Processor::new(),
             size,
             replies,
+            fraction: 0.,
+            selection: None,
+            warning: None,
         }
     }
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<String> {
@@ -75,12 +83,62 @@ impl Terminal {
     pub fn scroll(&mut self, delta: i32) {
         self.term.scroll_display(Scroll::Delta(delta))
     }
+    #[cfg(test)]
+    pub(crate) fn alternate(&self) -> bool {
+        self.term.mode().contains(TermMode::ALT_SCREEN)
+    }
+    pub fn selected(&self) -> bool {
+        self.term.selection.is_some()
+    }
+    pub fn in_history(&self) -> bool {
+        self.term.grid().display_offset() != 0
+    }
+    pub fn bottom(&mut self) {
+        self.fraction = 0.;
+        self.term.scroll_display(Scroll::Bottom);
+    }
+    pub fn wheel(&mut self, lines: f32) {
+        self.fraction += lines;
+        let n = self.fraction.trunc() as i32;
+        self.fraction -= n as f32;
+        if n != 0 {
+            self.scroll(n)
+        }
+    }
+    pub fn select(&mut self, x: f32, y: f32, start: bool) {
+        let x = x.clamp(0., self.size.0 as f32 - 0.01);
+        let pos = CellPoint::new(
+            Line(
+                (y as i32).clamp(0, self.size.1 as i32 - 1)
+                    - self.term.grid().display_offset() as i32,
+            ),
+            Column(x as usize),
+        );
+        let side = if x.fract() < 0.5 {
+            Side::Left
+        } else {
+            Side::Right
+        };
+        if start {
+            self.term.selection = Some(Selection::new(SelectionType::Simple, pos, side))
+        } else if let Some(sel) = &mut self.term.selection {
+            sel.update(pos, side)
+        }
+    }
     pub fn input(&mut self, k: &Keystroke, cx: &mut App) -> Option<String> {
         let mode = *self.term.mode();
         let kname = k.key.as_str();
-        let text = if k.modifiers.control && k.modifiers.shift && kname == "v" {
+        self.warning = None;
+        if k.modifiers.control && k.modifiers.shift && kname.eq_ignore_ascii_case("c") {
+            if let Some(text) = self.term.selection_to_string() {
+                cx.write_to_clipboard(ClipboardItem::new_string(text))
+            }
+            return None;
+        }
+        let text = if k.modifiers.control && k.modifiers.shift && kname.eq_ignore_ascii_case("v") {
             let mut s = cx.read_from_clipboard()?.text()?;
             if s.len() > 65536 {
+                self.warning = Some("Paste limit is 65,536 bytes.");
                 return None;
             }
             if mode.contains(TermMode::BRACKETED_PASTE) {
@@ -120,7 +178,10 @@ impl Terminal {
                 _ => k.key_char.clone()?,
             }
         };
-        self.term.scroll_display(Scroll::Bottom);
+        if self.in_history() {
+            self.bottom()
+        }
+        self.term.selection = None;
         Some(text)
     }
     fn refresh(&mut self) {
@@ -136,58 +197,68 @@ impl Terminal {
         }
         self.term.reset_damage();
         let data = self.term.renderable_content();
+        if data.selection != self.selection {
+            dirty.fill(true);
+            self.selection = data.selection;
+        }
         let mut text = String::new();
         let mut style = (0, 0, false);
         let mut count = 0;
-        for pos in data.display_iter {
-            let y = (pos.point.line.0 + data.display_offset as i32) as usize;
-            if !dirty[y] {
+        for (y, dirty) in dirty.into_iter().enumerate() {
+            if !dirty {
                 continue;
             }
             let row = &mut self.rows[y];
-            let cell = pos.cell;
-            let col = pos.point.column.0;
-            if col == 0 {
-                row.clear()
-            }
-            let cursor = pos.point == data.cursor.point && data.cursor.shape != CursorShape::Hidden;
-            let mut fg = color(cell.fg);
-            let mut bg = color(cell.bg);
-            if cell.flags.contains(Flags::INVERSE) {
-                std::mem::swap(&mut fg, &mut bg);
-            }
-            if cursor {
-                fg = BG;
-                bg = 0x81e3bf;
-            }
-            let next = (fg, bg, cell.flags.contains(Flags::BOLD));
-            if count > 0 && next != style {
-                row.push(Run {
-                    text: std::mem::take(&mut text).into(),
-                    style,
-                    cells: count,
-                });
-                count = 0;
-            }
-            style = next;
-            count += 1;
-            if !cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                text.push(if cell.flags.contains(Flags::HIDDEN) {
-                    ' '
-                } else {
-                    cell.c
-                });
-                if let Some(extra) = cell.zerowidth() {
-                    text.extend(extra);
+            for col in 0..self.size.0 {
+                let point =
+                    CellPoint::new(Line(y as i32 - data.display_offset as i32), Column(col));
+                let cell = &self.term.grid()[point];
+                if col == 0 {
+                    row.clear()
                 }
-            }
-            if col + 1 == self.size.0 {
-                row.push(Run {
-                    text: std::mem::take(&mut text).into(),
-                    style,
-                    cells: count,
-                });
-                count = 0;
+                let cursor = point == data.cursor.point && data.cursor.shape != CursorShape::Hidden;
+                let mut fg = color(cell.fg);
+                let mut bg = color(cell.bg);
+                if cell.flags.contains(Flags::INVERSE) {
+                    std::mem::swap(&mut fg, &mut bg);
+                }
+                if data.selection.is_some_and(|sel| sel.contains(point)) {
+                    bg = 0x28594d;
+                    fg = 0xffffff;
+                }
+                if cursor {
+                    fg = BG;
+                    bg = 0x81e3bf;
+                }
+                let next = (fg, bg, cell.flags.contains(Flags::BOLD));
+                if count > 0 && next != style {
+                    row.push(Run {
+                        text: std::mem::take(&mut text).into(),
+                        style,
+                        cells: count,
+                    });
+                    count = 0;
+                }
+                style = next;
+                count += 1;
+                if !cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                    text.push(if cell.flags.contains(Flags::HIDDEN) {
+                        ' '
+                    } else {
+                        cell.c
+                    });
+                    if let Some(extra) = cell.zerowidth() {
+                        text.extend(extra);
+                    }
+                }
+                if col + 1 == self.size.0 {
+                    row.push(Run {
+                        text: std::mem::take(&mut text).into(),
+                        style,
+                        cells: count,
+                    });
+                    count = 0;
+                }
             }
         }
     }
@@ -277,6 +348,23 @@ mod tests {
         term.feed(b"\x1b[?1049l");
         term.refresh();
         assert_eq!(line(&term, 1), "gamma");
+    }
+    #[test]
+    fn selection_in_history_and_wrapped_unicode() {
+        let mut t = Terminal::new();
+        t.resize(Grid(6, 2));
+        t.feed("абвг界де\r\nnext".as_bytes());
+        t.wheel(0.45);
+        assert!(!t.in_history());
+        t.wheel(0.6);
+        assert!(t.in_history());
+        t.select(0., 0., true);
+        t.select(1.9, 1., false);
+        assert_eq!(t.term.selection_to_string().as_deref(), Some("абвг界де"));
+        t.refresh();
+        assert_eq!(t.rows[0][0].style.1, 0x28594d);
+        t.bottom();
+        assert!(!t.in_history());
     }
     #[test]
     fn history_and_resize() {

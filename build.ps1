@@ -28,7 +28,12 @@ try {
         $perl = Get-Item 'C:\texlive\*\tlpkg\tlperl\bin\perl.exe' -ErrorAction SilentlyContinue | Select-Object -Last 1
         if ($perl) { $env:PATH = "$($perl.DirectoryName);$env:PATH" }
     }
-    cargo build --locked @args
+    if ($args -contains "-Test") {
+        $testArgs = @($args | Where-Object { $_ -ne "-Test" })
+        cargo test --locked @testArgs
+    } else {
+        cargo build --locked @args
+    }
     if ($LASTEXITCODE) { throw 'Cargo build failed' }
 } finally {
     foreach ($name in $previous.Keys) {

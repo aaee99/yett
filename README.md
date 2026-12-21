@@ -1,1 +1,3 @@
-<img width="385" height="283" alt="image" src="https://github.com/user-attachments/assets/c84a8939-2618-4de1-a206-3c15178b9205" />
+# Yett
+
+Нативный SSH-клиент для Windows на Rust и GPUI. Вкладки используют общий поток SSH с libssh2 и polling. 
