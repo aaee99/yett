@@ -11,23 +11,49 @@ use vault::{Profile, Reply, Request, Vault};
 use zeroize::Zeroize;
 
 mod theme {
-    pub const SURFACE: u32 = 0x191f27;
+    pub const SURFACE: u32 = 0x191e26;
     pub const TEXT: u32 = 0xeff4fb;
     pub const MUTED: u32 = 0xaab6c6;
     pub const BORDER: u32 = 0x303a46;
-    pub const INPUT: u32 = 0x445161;
+    pub const INPUT: u32 = 0x394554;
     pub const HOVER: u32 = 0x354252;
-    pub const SELECTED: u32 = 0x293544;
-    pub const PRIMARY: u32 = 0x75dfb5;
+    pub const SELECTED: u32 = 0x203b39;
+    pub const PRIMARY: u32 = 0x70e2be;
     pub const PRIMARY_HOVER: u32 = 0x99edcd;
     pub const PRIMARY_DOWN: u32 = 0x54c69b;
     pub const SELECTION: u32 = 0x28594d;
     pub const ERROR: u32 = 0xffaaa3;
-    pub const CONTROL: f32 = 34.;
-    pub const TOOLBAR: f32 = 44.;
+    pub const CONTROL: f32 = 28.;
+    pub const TOOLBAR: f32 = 36.;
     pub const INSET: f32 = 10.;
 }
 use theme::*;
+
+// Segoe MDL2 Assets ships with Windows. Keep text labels for every action.
+fn icon(glyph: &'static str) -> Div {
+    div()
+        .flex_none()
+        .font_family("Segoe MDL2 Assets")
+        .font_weight(FontWeight::NORMAL)
+        .text_size(px(15.))
+        .child(glyph)
+}
+
+fn prompt() -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(30.))
+        .rounded_md()
+        .bg(rgb(PRIMARY))
+        .text_color(rgb(BG))
+        .font_family("Consolas")
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(17.))
+        .child(">_")
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Control {
@@ -691,6 +717,16 @@ impl Yett {
                     }
                 }
             }
+        } else if self.page == Page::Home && ctrl && name == "n" {
+            self.activate(New, cx);
+        } else if self.page == Page::Home && ctrl && name == "f" {
+            self.control = Input(5);
+            self.editor.select_all(self.fields[5].chars().count());
+        } else if self.page == Page::Home
+            && matches!(name, "f2" | "delete")
+            && let Load(id) = self.control
+        {
+            self.activate(if name == "f2" { Edit(id) } else { Remove(id) }, cx);
         } else if self.page == Page::Home && matches!(name, "up" | "down") {
             let ids = self.filtered().map(|p| p.id).collect::<Vec<_>>();
             if !ids.is_empty() {
@@ -763,10 +799,11 @@ impl Yett {
             if let Forget(i) = self.control {
                 self.key_list.scroll_to_item(i)
             }
-            if let Load(id) | Edit(id) | Remove(id) = self.control
-                && let Some(i) = self.filtered().position(|p| p.id == id)
-            {
-                self.list.scroll_to_item(i)
+            if let Load(id) | Edit(id) | Remove(id) = self.control {
+                self.selected = Some(id);
+                if let Some(i) = self.filtered().position(|p| p.id == id) {
+                    self.list.scroll_to_item(i)
+                }
             }
         } else if name == "escape" {
             if self.page == Page::Live {
@@ -837,10 +874,26 @@ impl Yett {
     }
 
     fn button(&self, control: Control, label: &'static str, cx: &Context<Self>) -> Stateful<Div> {
-        let primary = matches!(control, Connect | New | Trust | Unlock);
+        let primary = matches!(control, Connect | Load(_) | Trust | Unlock);
         let focused = self.control == control;
+        let quiet = matches!(
+            control,
+            Edit(_) | Remove(_) | Cancel | Lock | Servers | Disconnect
+        );
+        let danger = matches!(control, Remove(_) | Delete(_) | Disconnect | Forget(_));
+        let current = control == Servers && self.page == Page::Home;
+        let accent = current;
+        let glyph = match control {
+            New => Some("\u{e710}"),
+            Lock => Some("\u{e72e}"),
+            Keys => Some("\u{e8d7}"),
+            Servers => Some("\u{e770}"),
+            _ => None,
+        };
         div()
             .id(label)
+            .cursor_pointer()
+            .gap_2()
             .role(accesskit::Role::Button)
             .aria_label(label)
             .when(focused, |d| d.aria_active_descendant())
@@ -849,27 +902,42 @@ impl Yett {
             .items_center()
             .justify_center()
             .h(px(CONTROL))
-            .px_4()
+            .px_3()
             .rounded_md()
             .border_1()
-            .border_color(rgb(match (focused, primary) {
-                (true, true) => TEXT,
-                (true, false) => PRIMARY,
-                (false, true) => PRIMARY,
-                _ => INPUT,
+            .border_color(match (focused, primary) {
+                (true, true) => rgb(TEXT),
+                (true, false) | (false, true) => rgb(PRIMARY),
+                _ if quiet || accent => rgba(0),
+                _ => rgb(INPUT),
+            })
+            .when(!quiet || current, |d| {
+                d.bg(rgb(if primary {
+                    PRIMARY
+                } else if accent {
+                    SELECTED
+                } else {
+                    SURFACE
+                }))
+            })
+            .text_color(rgb(if primary {
+                BG
+            } else if accent {
+                PRIMARY
+            } else if quiet {
+                MUTED
+            } else if danger {
+                ERROR
+            } else {
+                TEXT
             }))
-            .bg(rgb(if primary { PRIMARY } else { SURFACE }))
-            .text_color(rgb(if primary { BG } else { TEXT }))
             .font_weight(FontWeight::SEMIBOLD)
             .hover(move |d| {
                 let d = d.bg(rgb(if primary { PRIMARY_HOVER } else { HOVER }));
-                if control == Disconnect {
-                    d.text_color(rgb(ERROR))
-                } else {
-                    d
-                }
+                if danger { d.text_color(rgb(ERROR)) } else { d }
             })
             .active(move |d| d.bg(rgb(if primary { PRIMARY_DOWN } else { BG })))
+            .children(glyph.map(icon))
             .child(label)
             .on_click(cx.listener(move |a, _, _, cx| {
                 a.activate(control, cx);
@@ -935,7 +1003,18 @@ impl Yett {
             .when(active && pos != range.start, |d| {
                 d.child(div().flex_none().w(px(1.)).h(px(16.)).bg(rgb(PRIMARY)))
             })
-            .child(value.chars().skip(range.end).collect::<String>());
+            .child(value.chars().skip(range.end).collect::<String>())
+            .when(len == 0, |d| {
+                let hint = match (self.page, i) {
+                    (Page::Home, 5) => "Search servers",
+                    (Page::Form, 0) => "server.example.com",
+                    (Page::Form, 4) => "Production",
+                    (Page::Form, 2) => "username",
+                    (Page::Form, 3) if self.edit.is_some() && !self.use_key => "Re-enter password",
+                    _ => "",
+                };
+                d.child(div().text_color(rgb(0x8997aa)).child(hint))
+            });
         let input = div()
             .id(("input", i))
             .role(if secret {
@@ -961,6 +1040,9 @@ impl Yett {
                 INPUT
             }))
             .bg(rgb(BG))
+            .when(i == 5, |d| {
+                d.gap_2().child(icon("\u{e721}").text_color(rgb(MUTED)))
+            })
             .child(
                 div()
                     .flex()
@@ -988,6 +1070,9 @@ impl Yett {
                     cx.notify()
                 }),
             );
+        if i == 5 {
+            return div().child(input);
+        }
         let heading = div()
             .flex()
             .items_center()
@@ -1000,6 +1085,7 @@ impl Yett {
                 .child(
                     div()
                         .id(("show", i))
+                        .cursor_pointer()
                         .text_color(rgb(PRIMARY))
                         .text_xs()
                         .child("Hold to show")
@@ -1037,6 +1123,8 @@ impl Yett {
             let selected = key == self.use_key;
             div()
                 .id(label)
+                .cursor_pointer()
+                .gap_2()
                 .role(accesskit::Role::RadioButton)
                 .aria_label(label)
                 .aria_selected(selected)
@@ -1045,7 +1133,7 @@ impl Yett {
                 .items_center()
                 .justify_center()
                 .rounded_sm()
-                .text_color(rgb(if selected { TEXT } else { MUTED }))
+                .text_color(rgb(if selected { PRIMARY } else { MUTED }))
                 .when(selected, |d| {
                     d.bg(rgb(SELECTED)).font_weight(FontWeight::SEMIBOLD)
                 })
@@ -1053,6 +1141,7 @@ impl Yett {
                     d.hover(|d| d.bg(rgb(HOVER)).text_color(rgb(TEXT)))
                 })
                 .active(|d| d.bg(rgb(INPUT)))
+                .child(icon(if key { "\u{e8d7}" } else { "\u{e72e}" }))
                 .child(label)
                 .on_click(cx.listener(move |a, _, _, cx| {
                     if !a.busy {
@@ -1082,6 +1171,154 @@ impl Yett {
                     .child(segment(false, "Password"))
                     .child(segment(true, "SSH key")),
             )
+    }
+
+    fn servers(&self, compact: bool, cx: &Context<Self>) -> Div {
+        let focused = matches!(self.control, Load(_) | Edit(_) | Remove(_));
+        let selected = self
+            .selected
+            .filter(|id| self.filtered().any(|p| p.id == *id));
+        let toolbar = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .child(self.button(New, "Add server", cx))
+            .child(self.button(Keys, "Host keys", cx))
+            .child(div().flex_1())
+            .child(
+                div()
+                    .w(px(240.))
+                    .min_w_0()
+                    .child(self.field(5, "Search servers", cx)),
+            );
+        let columns = |name: String, host: String, user: String, method: &'static str| {
+            div()
+                .flex()
+                .w_full()
+                .items_center()
+                .px_3()
+                .gap_3()
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(div().flex_1().min_w_0().truncate().child(host))
+                .child(div().w(relative(0.20)).truncate().child(user))
+                .when(!compact, |d| d.child(div().w(px(112.)).child(method)))
+        };
+        let rows = self.filtered().enumerate().map(|(i, p)| {
+            let id = p.id;
+            let active = selected == Some(id);
+            let name = if p.name.is_empty() {
+                p.addr.clone()
+            } else {
+                p.name.clone()
+            };
+            div()
+                .id(("server", i))
+                .role(accesskit::Role::Row)
+                .aria_label(p.label.clone())
+                .aria_selected(active)
+                .flex()
+                .items_center()
+                .h(px(30.))
+                .bg(rgb(if active && focused {
+                    SELECTION
+                } else if active {
+                    SELECTED
+                } else if i % 2 == 1 {
+                    SURFACE
+                } else {
+                    BG
+                }))
+                .when(!active, |d| d.hover(|d| d.bg(rgb(HOVER))))
+                .child(columns(
+                    name,
+                    p.addr.clone(),
+                    p.user.clone(),
+                    if p.key { "SSH key" } else { "Password" },
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |a, e: &MouseDownEvent, _, cx| {
+                        if a.busy {
+                            return;
+                        }
+                        a.selected = Some(id);
+                        a.control = Load(id);
+                        if e.click_count == 2 {
+                            a.activate(Load(id), cx)
+                        }
+                        cx.notify()
+                    }),
+                )
+        });
+        let count = self.filtered().count();
+        let footer = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .border_t_1()
+            .border_color(rgb(BORDER))
+            .bg(rgb(SURFACE))
+            .child(div().flex_1().text_color(rgb(MUTED)).child(format!(
+                "{count} {}",
+                if count == 1 { "server" } else { "servers" }
+            )))
+            .when_some(selected, |d, id| {
+                d.child(self.button(Edit(id), "Edit", cx))
+                    .child(self.button(Remove(id), "Remove", cx))
+                    .child(self.button(Load(id), "Connect", cx))
+            });
+        let body = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(toolbar)
+            .when(self.busy, |d| {
+                d.child(div().px_3().text_color(rgb(PRIMARY)).child(self.progress))
+            });
+        self.feedback(None, body)
+            .child(
+                columns(
+                    "Name".into(),
+                    "Host".into(),
+                    "User".into(),
+                    "Authentication",
+                )
+                .h(px(28.))
+                .bg(rgb(SURFACE))
+                .border_y_1()
+                .border_color(rgb(BORDER))
+                .text_color(rgb(MUTED))
+                .text_xs(),
+            )
+            .when(count == 0, |d| {
+                d.child(
+                    div()
+                        .p_3()
+                        .text_color(rgb(MUTED))
+                        .child(if self.profiles.is_empty() {
+                            "No saved servers. Choose Add server to get started."
+                        } else {
+                            "No matching servers."
+                        }),
+                )
+            })
+            .child(
+                div()
+                    .id("profiles")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.list)
+                    .children(rows),
+            )
+            .child(footer)
     }
 
     fn panel(&self, cx: &Context<Self>) -> Div {
@@ -1126,7 +1363,21 @@ impl Yett {
                     "Unlock Yett"
                 };
                 panel
-                    .child(title(heading))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(prompt())
+                            .child(title(heading)),
+                    )
+                    .when(!self.create, |d| {
+                        d.child(
+                            div()
+                                .text_color(rgb(MUTED))
+                                .child("Enter your master password to open your local vault."),
+                        )
+                    })
                     .when(self.create, |d| {
                         d.child(
                             div()
@@ -1149,58 +1400,7 @@ impl Yett {
                         cx,
                     ))
             }
-            Page::Home => {
-                let empty = self.profiles.is_empty();
-                let header = div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(title("Servers"))
-                    .child(self.button(Keys, "Host keys", cx))
-                    .when(!empty, |d| d.child(self.button(New, "Add server", cx)));
-                let mut panel = self.feedback(None, panel.w(px(680.)).child(header));
-                if empty {
-                    return panel.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .py_6()
-                            .gap_3()
-                            .child(div().text_color(rgb(MUTED)).child("No saved servers yet."))
-                            .child(self.button(New, "Add server", cx)),
-                    );
-                }
-                panel = panel.child(self.field(5, "Search servers", cx));
-                let rows = self.filtered().enumerate().map(|(i, p)| {
-                    let selected = matches!(self.control, Load(id)|Edit(id)|Remove(id) if id==p.id);
-                    div()
-                        .id(("server", i))
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .py_1()
-                        .border_t_1()
-                        .border_color(rgb(BORDER))
-                        .when(selected, |d| d.bg(rgb(SELECTED)))
-                        .child(div().flex_1().min_w_0().truncate().child(p.label.clone()))
-                        .child(self.button(Load(p.id), "Connect", cx).px_2())
-                        .child(self.button(Edit(p.id), "Edit", cx).px_2())
-                        .child(self.button(Remove(p.id), "Remove", cx).px_2())
-                });
-                panel
-                    .when(self.filtered().next().is_none(), |d| {
-                        d.child("No matching servers.")
-                    })
-                    .child(
-                        div()
-                            .id("profiles")
-                            .max_h(px(240.))
-                            .overflow_y_scroll()
-                            .track_scroll(&self.list)
-                            .children(rows),
-                    )
-            }
+            Page::Home => unreachable!(),
             Page::Confirm(id) => {
                 let label = self
                     .profiles
@@ -1214,7 +1414,7 @@ impl Yett {
             }
             Page::Form => {
                 let heading = if self.edit.is_some() {
-                    "Edit server · re-enter secret"
+                    "Edit server"
                 } else {
                     "Add server"
                 };
@@ -1229,9 +1429,17 @@ impl Yett {
                     )
                     .child(div().w(px(96.)).child(self.field(1, "Port", cx)));
                 let mut panel = panel
+                    .w(px(488.))
                     .gap_2()
-                    .p_4()
-                    .child(title(heading))
+                    .p_5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(icon("\u{e770}").text_size(px(20.)).text_color(rgb(PRIMARY)))
+                            .child(title(heading)),
+                    )
                     .child(self.field(4, "Name (optional)", cx))
                     .child(host)
                     .child(self.field(2, "Username", cx))
@@ -1382,6 +1590,9 @@ impl Render for Yett {
                     .h(px(TOOLBAR))
                     .flex_none()
                     .bg(rgb(SURFACE))
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .px_3()
                     .child(self.button(Servers, "Servers", cx))
                     .child(
                         div()
@@ -1409,6 +1620,8 @@ impl Render for Yett {
                                 let active = self.active == Some(id);
                                 div()
                                     .id(("tab", id))
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(rgb(HOVER)))
                                     .role(accesskit::Role::Tab)
                                     .aria_label(label.clone())
                                     .aria_selected(active)
@@ -1440,6 +1653,9 @@ impl Render for Yett {
                 self.form_scroll.scroll_to_bottom()
             }
         }
+        if self.page == Page::Home {
+            return root.child(self.servers(window.viewport_size().width < px(640.), cx));
+        }
         if self.page != Page::Live {
             return root.child(
                 div()
@@ -1464,9 +1680,9 @@ impl Render for Yett {
                             .flex()
                             .flex_col()
                             .items_center()
-                            .justify_center()
                             .min_h_full()
                             .p_3()
+                            .justify_center()
                             .child(self.panel(cx)),
                     ),
             );
